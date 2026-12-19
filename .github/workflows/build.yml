@@ -23,14 +23,27 @@ jobs:
           java-version: '11'
           distribution: 'temurin'
 
-      - name: Setup Keystore, Gradle Properties & SDK Licenses
+      - name: Setup Android SDK, NDK, CMake & Keystore
         env:
           TG_APP_ID: ${{ secrets.APP_ID }}
           TG_APP_HASH: ${{ secrets.APP_HASH }}
         run: |
+          echo "ANDROID_SDK_ROOT=$ANDROID_HOME" >> $GITHUB_ENV
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
+
           mkdir -p "$ANDROID_HOME/licenses"
           printf "\n24333f8a63b6825ea9c5514f83c2829b004d1fee\n8933bad161af4178b1185d1a37fbf41ea5269c55\nd56f5187479451eabf01fb78af6dfcb131a6481e\n" > "$ANDROID_HOME/licenses/android-sdk-license"
           printf "\n84831b9409646a918e30573bab4c9c91346d8abd\n504667f4c0de7af1a06de9f4b1727b84351f2910\n" > "$ANDROID_HOME/licenses/android-sdk-preview-license"
+
+          SDKMANAGER=$(find "$ANDROID_HOME" -name "sdkmanager" 2>/dev/null | head -n 1)
+          NDK_VER=$(grep -oE 'ndkVersion[[:space:]]*["'\''][^"'\'']+["'\'']' TMessagesProj/build.gradle | sed -E 's/.*["'\'']([^"'\'']+)["'\''].*/\1/' | head -n 1)
+          CMAKE_VER=$(grep -A 4 'cmake' TMessagesProj/build.gradle | grep -oE 'version[[:space:]]*["'\''][^"'\'']+["'\'']' | sed -E 's/.*["'\'']([^"'\'']+)["'\''].*/\1/' | head -n 1)
+          echo "Detected NDK: $NDK_VER | CMake: $CMAKE_VER"
+
+          if [ -n "$SDKMANAGER" ]; then
+            [ -n "$NDK_VER" ] && yes | "$SDKMANAGER" "ndk;$NDK_VER" || true
+            [ -n "$CMAKE_VER" ] && yes | "$SDKMANAGER" "cmake;$CMAKE_VER" || true
+          fi
 
           mkdir -p TMessagesProj/config TMessagesProj_AppStandalone/config
           keytool -genkeypair -v -keystore TMessagesProj/config/release.keystore \
@@ -168,9 +181,10 @@ jobs:
 
       - name: Build Standalone Release APK
         run: |
-          ./gradlew :TMessagesProj_AppStandalone:assembleRelease --no-daemon || {
-            echo "=== TMessagesProj/build.gradle (55-120) ==="
-            nl -ba TMessagesProj/build.gradle | sed -n '55,120p'
+          set -o pipefail
+          ./gradlew :TMessagesProj_AppStandalone:assembleRelease --no-daemon 2>&1 | tee build.log || {
+            echo "=== EXACT ERROR REASON ==="
+            grep -A 25 "What went wrong:" build.log || tail -n 30 build.log
             exit 1
           }
 
