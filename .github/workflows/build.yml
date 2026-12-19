@@ -29,7 +29,7 @@ jobs:
           TG_APP_HASH: ${{ secrets.APP_HASH }}
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq yasm nasm ninja-build
+          sudo apt-get install -y -qq yasm nasm ninja-build make
 
           echo "ANDROID_SDK_ROOT=$ANDROID_HOME" >> $GITHUB_ENV
           echo "sdk.dir=$ANDROID_HOME" > local.properties
@@ -76,18 +76,29 @@ jobs:
 
       - name: Build Native Libraries (BoringSSL, FFmpeg, LibVPX)
         run: |
+          set -e
           export NDK="$ANDROID_HOME/ndk/$NDK_VER"
           export ANDROID_NDK_HOME="$NDK"
           export ANDROID_NDK_ROOT="$NDK"
+          export NINJA_PATH=$(which ninja)
           export PATH="$ANDROID_HOME/cmake/$CMAKE_VER/bin:$PATH"
 
           sed -i 's/abiFilters.*/abiFilters "armeabi-v7a", "arm64-v8a"/g' TMessagesProj/build.gradle
 
           cd TMessagesProj/jni
           chmod +x *.sh
-          ./build_boringssl.sh arm64-v8a armeabi-v7a
-          ./build_ffmpeg_clang.sh arm64-v8a armeabi-v7a
-          ./build_libvpx_clang.sh arm64-v8a armeabi-v7a
+
+          if grep -q "arm64-v8a" build_boringssl.sh; then
+            ./build_boringssl.sh armeabi-v7a arm64-v8a
+          else
+            ./build_boringssl.sh arm arm64
+          fi
+
+          ./build_ffmpeg_clang.sh arm arm64
+          ./build_libvpx_clang.sh arm arm64
+
+          ls -lh boringssl/build/armeabi-v7a/crypto/libcrypto.a
+          ls -lh ffmpeg/build/armeabi-v7a/lib/libswscale.a
 
       - name: Apply API Keys, No-Ads, Unlimited Accounts & Liquid Glass UI
         env:
