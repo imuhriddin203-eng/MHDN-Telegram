@@ -32,11 +32,13 @@ jobs:
           sudo apt-get install -y -qq yasm nasm ninja-build make libncurses6
 
           # Fix NDK 21 linker missing libtinfo.so.5 & libncurses.so.5 on Ubuntu 24.04
-          if [ -f /usr/lib/x86_64-linux-gnu/libtinfo.so.6 ]; then
-            sudo ln -sf /usr/lib/x86_64-linux-gnu/libtinfo.so.6 /usr/lib/x86_64-linux-gnu/libtinfo.so.5
+          TINFO6=$(find /usr/lib /lib -name "libtinfo.so.6" 2>/dev/null | head -n 1)
+          NCURSES6=$(find /usr/lib /lib -name "libncurses.so.6" 2>/dev/null | head -n 1)
+          if [ -n "$TINFO6" ]; then
+            sudo ln -sf "$TINFO6" /usr/lib/x86_64-linux-gnu/libtinfo.so.5
           fi
-          if [ -f /usr/lib/x86_64-linux-gnu/libncurses.so.6 ]; then
-            sudo ln -sf /usr/lib/x86_64-linux-gnu/libncurses.so.6 /usr/lib/x86_64-linux-gnu/libncurses.so.5
+          if [ -n "$NCURSES6" ]; then
+            sudo ln -sf "$NCURSES6" /usr/lib/x86_64-linux-gnu/libncurses.so.5
           fi
           sudo ldconfig
 
