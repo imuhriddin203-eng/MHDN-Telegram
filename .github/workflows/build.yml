@@ -28,6 +28,9 @@ jobs:
           TG_APP_ID: ${{ secrets.APP_ID }}
           TG_APP_HASH: ${{ secrets.APP_HASH }}
         run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq yasm nasm ninja-build
+
           echo "ANDROID_SDK_ROOT=$ANDROID_HOME" >> $GITHUB_ENV
           echo "sdk.dir=$ANDROID_HOME" > local.properties
 
@@ -39,9 +42,12 @@ jobs:
           NDK_VER=$(grep -oE 'ndkVersion[[:space:]]*["'\''][^"'\'']+["'\'']' TMessagesProj/build.gradle | sed -E 's/.*["'\'']([^"'\'']+)["'\''].*/\1/' | head -n 1)
           CMAKE_VER=$(grep -A 4 'cmake' TMessagesProj/build.gradle | grep -oE 'version[[:space:]]*["'\''][^"'\'']+["'\'']' | sed -E 's/.*["'\'']([^"'\'']+)["'\''].*/\1/' | head -n 1)
 
+          echo "NDK_VER=$NDK_VER" >> $GITHUB_ENV
+          echo "CMAKE_VER=$CMAKE_VER" >> $GITHUB_ENV
+
           if [ -n "$SDKMANAGER" ]; then
-            [ -n "$NDK_VER" ] && yes | "$SDKMANAGER" "ndk;$NDK_VER" || true
-            [ -n "$CMAKE_VER" ] && yes | "$SDKMANAGER" "cmake;$CMAKE_VER" || true
+            [ -n "$NDK_VER" ] && yes | "$SDKMANAGER" "ndk;$NDK_VER" > /dev/null || true
+            [ -n "$CMAKE_VER" ] && yes | "$SDKMANAGER" "cmake;$CMAKE_VER" > /dev/null || true
           fi
 
           mkdir -p TMessagesProj/config TMessagesProj_App/config
@@ -67,6 +73,21 @@ jobs:
           APP_ID=${TG_APP_ID}
           APP_HASH=${TG_APP_HASH}
           EOF
+
+      - name: Build Native Libraries (BoringSSL, FFmpeg, LibVPX)
+        run: |
+          export NDK="$ANDROID_HOME/ndk/$NDK_VER"
+          export ANDROID_NDK_HOME="$NDK"
+          export ANDROID_NDK_ROOT="$NDK"
+          export PATH="$ANDROID_HOME/cmake/$CMAKE_VER/bin:$PATH"
+
+          sed -i 's/abiFilters.*/abiFilters "armeabi-v7a", "arm64-v8a"/g' TMessagesProj/build.gradle
+
+          cd TMessagesProj/jni
+          chmod +x *.sh
+          ./build_boringssl.sh arm64-v8a armeabi-v7a
+          ./build_ffmpeg_clang.sh arm64-v8a armeabi-v7a
+          ./build_libvpx_clang.sh arm64-v8a armeabi-v7a
 
       - name: Apply API Keys, No-Ads, Unlimited Accounts & Liquid Glass UI
         env:
