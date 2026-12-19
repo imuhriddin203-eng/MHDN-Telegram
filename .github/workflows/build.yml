@@ -44,12 +44,12 @@ jobs:
             [ -n "$CMAKE_VER" ] && yes | "$SDKMANAGER" "cmake;$CMAKE_VER" || true
           fi
 
-          mkdir -p TMessagesProj/config TMessagesProj_AppStandalone/config
+          mkdir -p TMessagesProj/config TMessagesProj_App/config
           keytool -genkeypair -v -keystore TMessagesProj/config/release.keystore \
             -alias mhdntelegram -keyalg RSA -keysize 2048 -validity 10000 \
             -storepass mhdn1234 -keypass mhdn1234 \
             -dname "CN=MHDN Telegram, OU=Mobile, O=MHDN, L=Namangan, C=UZ"
-          cp TMessagesProj/config/release.keystore TMessagesProj_AppStandalone/config/release.keystore
+          cp TMessagesProj/config/release.keystore TMessagesProj_App/config/release.keystore
 
           if [ -f "gradle.properties" ]; then
             sed -i 's/-XX:MaxPermSize=[^ ]*//g' gradle.properties
@@ -91,7 +91,7 @@ jobs:
           else:
               api_keys_content = f"{app_id}\n{app_hash}\n"
 
-          for key_file in ["API_KEYS", "TMessagesProj/API_KEYS", "TMessagesProj_AppStandalone/API_KEYS"]:
+          for key_file in ["API_KEYS", "TMessagesProj/API_KEYS", "TMessagesProj_App/API_KEYS"]:
               with open(key_file, "w", encoding="utf-8") as f:
                   f.write(api_keys_content)
 
@@ -196,7 +196,7 @@ jobs:
       - name: Build Standalone Release APK
         run: |
           set -o pipefail
-          ./gradlew :TMessagesProj_AppStandalone:assembleRelease --no-daemon 2>&1 | tee build.log || {
+          ./gradlew :TMessagesProj_App:assembleRelease --no-daemon 2>&1 | tee build.log || {
             echo "=== EXACT ERROR REASON ==="
             grep -A 25 "What went wrong:" build.log || tail -n 30 build.log
             exit 1
@@ -205,7 +205,7 @@ jobs:
       - name: Collect Ready Signed APKs
         run: |
           mkdir -p signed_apks
-          for apk in $(find TMessagesProj_AppStandalone/build/outputs/apk -name "*.apk"); do
+          for apk in $(find TMessagesProj_App/build/outputs/apk -name "*.apk"); do
             BASE=$(basename "$apk" .apk)
             cp "$apk" "signed_apks/MHDN-Telegram-${BASE}.apk"
           done
