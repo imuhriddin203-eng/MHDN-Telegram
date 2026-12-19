@@ -23,7 +23,7 @@ jobs:
           java-version: '11'
           distribution: 'temurin'
 
-      - name: Setup Android SDK, NDK, CMake & Keystore
+      - name: Setup API_KEYS, Android SDK, NDK, CMake & Keystore
         env:
           TG_APP_ID: ${{ secrets.APP_ID }}
           TG_APP_HASH: ${{ secrets.APP_HASH }}
@@ -38,7 +38,6 @@ jobs:
           SDKMANAGER=$(find "$ANDROID_HOME" -name "sdkmanager" 2>/dev/null | head -n 1)
           NDK_VER=$(grep -oE 'ndkVersion[[:space:]]*["'\''][^"'\'']+["'\'']' TMessagesProj/build.gradle | sed -E 's/.*["'\'']([^"'\'']+)["'\''].*/\1/' | head -n 1)
           CMAKE_VER=$(grep -A 4 'cmake' TMessagesProj/build.gradle | grep -oE 'version[[:space:]]*["'\''][^"'\'']+["'\'']' | sed -E 's/.*["'\'']([^"'\'']+)["'\''].*/\1/' | head -n 1)
-          echo "Detected NDK: $NDK_VER | CMake: $CMAKE_VER"
 
           if [ -n "$SDKMANAGER" ]; then
             [ -n "$NDK_VER" ] && yes | "$SDKMANAGER" "ndk;$NDK_VER" || true
@@ -81,7 +80,22 @@ jobs:
           app_hash = os.environ["TG_APP_HASH"].strip()
           app_name = os.environ["APP_NAME"].strip()
 
-          # 1. Inject API ID & API Hash
+          # 0. Create API_KEYS file required by TMessagesProj/build.gradle
+          bg_text = ""
+          if os.path.exists("TMessagesProj/build.gradle"):
+              with open("TMessagesProj/build.gradle", "r", encoding="utf-8") as f:
+                  bg_text = f.read()
+
+          if "Properties" in bg_text or "getProperty" in bg_text:
+              api_keys_content = f"APP_ID={app_id}\nAPP_HASH={app_hash}\n"
+          else:
+              api_keys_content = f"{app_id}\n{app_hash}\n"
+
+          for key_file in ["API_KEYS", "TMessagesProj/API_KEYS", "TMessagesProj_AppStandalone/API_KEYS"]:
+              with open(key_file, "w", encoding="utf-8") as f:
+                  f.write(api_keys_content)
+
+          # 1. Inject API ID & API Hash into BuildVars.java
           bv_path = "TMessagesProj/src/main/java/org/telegram/messenger/BuildVars.java"
           if os.path.exists(bv_path):
               with open(bv_path, "r", encoding="utf-8") as f:
