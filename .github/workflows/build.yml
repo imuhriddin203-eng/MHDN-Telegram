@@ -1,0 +1,165 @@
+name: Build Liquid Glass Telegram APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ master, main ]
+
+env:
+  APP_NAME: "GlassGram"
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository with submodules
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Align Android NDK & CMake
+        run: |
+          INSTALLED_NDK=$(ls "$ANDROID_HOME/ndk" | sort -V | tail -n 1)
+          echo "Using NDK: $INSTALLED_NDK"
+          if [ -n "$INSTALLED_NDK" ] && [ -f "TMessagesProj/build.gradle" ]; then
+            sed -i "s/ndkVersion[[:space:]]*['\"][^'\"]*['\"]/ndkVersion '$INSTALLED_NDK'/g" TMessagesProj/build.gradle
+          fi
+
+      - name: Apply API Keys, No-Ads, Unlimited Accounts & Liquid Glass UI
+        env:
+          TG_APP_ID: ${{ secrets.APP_ID }}
+          TG_APP_HASH: ${{ secrets.APP_HASH }}
+        run: |
+          python3 - << 'EOF'
+          import os, re
+
+          app_id = os.environ["TG_APP_ID"].strip()
+          app_hash = os.environ["TG_APP_HASH"].strip()
+          app_name = os.environ["APP_NAME"].strip()
+
+          # 1. Inject API ID & API Hash
+          bv_path = "TMessagesProj/src/main/java/org/telegram/messenger/BuildVars.java"
+          if os.path.exists(bv_path):
+              with open(bv_path, "r", encoding="utf-8") as f:
+                  code = f.read()
+              code = re.sub(r"public static int APP_ID\s*=\s*[^;]+;", f"public static int APP_ID = {app_id};", code)
+              code = re.sub(r"public static String APP_HASH\s*=\s*[^;]+;", f'public static String APP_HASH = "{app_hash}";', code)
+              with open(bv_path, "w", encoding="utf-8") as f:
+                  f.write(code)
+
+          # 2. Unlock Unlimited Accounts (up to 100)
+          uc_path = "TMessagesProj/src/main/java/org/telegram/messenger/UserConfig.java"
+          if os.path.exists(uc_path):
+              with open(uc_path, "r", encoding="utf-8") as f:
+                  code = f.read()
+              code = re.sub(r"public static (?:final )?int MAX_ACCOUNT_COUNT\s*=\s*\d+;", "public static final int MAX_ACCOUNT_COUNT = 100;", code)
+              with open(uc_path, "w", encoding="utf-8") as f:
+                  f.write(code)
+
+          # 3. Disable 100% Sponsored Channel Ads
+          ca_path = "TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java"
+          if os.path.exists(ca_path):
+              with open(ca_path, "r", encoding="utf-8") as f:
+                  code = f.read()
+              code = re.sub(
+                  r"(void loadSponsoredMessages\s*\([^)]*\)\s*\{)",
+                  r"\1\n        if (true) return;",
+                  code,
+                  count=1
+              )
+              with open(ca_path, "w", encoding="utf-8") as f:
+                  f.write(code)
+
+          mc_path = "TMessagesProj/src/main/java/org/telegram/messenger/MessagesController.java"
+          if os.path.exists(mc_path):
+              with open(mc_path, "r", encoding="utf-8") as f:
+                  code = f.read()
+              code = re.sub(
+                  r"(public void getSponsoredMessages\s*\([^)]*\)\s*\{)",
+                  r"\1\n        if (true) return;",
+                  code,
+                  count=1
+              )
+              with open(mc_path, "w", encoding="utf-8") as f:
+                  f.write(code)
+
+          # 4. iOS 27 Liquid Glass Defaults (22dp rounded bubbles + live frosted blur)
+          sc_path = "TMessagesProj/src/main/java/org/telegram/messenger/SharedConfig.java"
+          if os.path.exists(sc_path):
+              with open(sc_path, "r", encoding="utf-8") as f:
+                  code = f.read()
+              code = re.sub(r"public static int bubbleRadius\s*=\s*\d+;", "public static int bubbleRadius = 22;", code)
+              code = re.sub(r"public static boolean chatBlur\s*=\s*(true|false);", "public static boolean chatBlur = true;", code)
+              with open(sc_path, "w", encoding="utf-8") as f:
+                  f.write(code)
+
+          # 5. Create built-in iOS 27 Liquid Glass Theme (.attheme)
+          os.makedirs("TMessagesProj/src/main/assets/themes", exist_ok=True)
+          liquid_glass_theme = """windowBackgroundWhite=-15985374
+          windowBackgroundGray=-16314842
+          actionBarDefault=-871625436
+          actionBarDefaultIcon=-1
+          actionBarDefaultTitle=-1
+          actionBarDefaultSubtitle=-570425345
+          chat_inBubble=-1156439252
+          chat_inBubbleSelected=-870831308
+          chat_outBubble=-1157214536
+          chat_outBubbleSelected=-871950136
+          chat_messageTextIn=-1
+          chat_messageTextOut=-1
+          chat_messagePanelBackground=-871625436
+          chat_messagePanelText=-1
+          chat_messagePanelHint=-1426063361
+          dialogBackground=-871625436
+          dialogTextBlack=-1
+          dialogTextBlue=-13070856
+          chats_actionBackground=-13070856
+          chats_unreadCounter=-13070856
+          switchTrack=-1426063361
+          switchTrackChecked=-13070856
+          """
+          with open("TMessagesProj/src/main/assets/themes/liquid_glass.attheme", "w", encoding="utf-8") as f:
+              f.write("\n".join(line.strip() for line in liquid_glass_theme.strip().splitlines()) + "\n")
+
+          # 6. Custom App Name in strings.xml
+          for root, _, files in os.walk("TMessagesProj/src/main/res"):
+              if "strings.xml" in files:
+                  sp = os.path.join(root, "strings.xml")
+                  with open(sp, "r", encoding="utf-8") as f:
+                      sdata = f.read()
+                  sdata = re.sub(r'<string name="AppName">[^<]*</string>', f'<string name="AppName">{app_name}</string>', sdata)
+                  with open(sp, "w", encoding="utf-8") as f:
+                      f.write(sdata)
+          EOF
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      - name: Build Standalone Release APK
+        run: ./gradlew :TMessagesProj_AppStandalone:assembleRelease --no-daemon --stacktrace
+
+      - name: Sign Release APK for Direct Installation
+        run: |
+          keytool -genkeypair -v -keystore release.keystore -alias glassgram \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass glassgram123 -keypass glassgram123 \
+            -dname "CN=GlassGram, OU=Mobile, O=GlassGram, L=Tashkent, C=UZ"
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name "apksigner" | sort -V | tail -n 1)
+          mkdir -p signed_apks
+          for apk in $(find TMessagesProj_AppStandalone/build/outputs/apk -name "*.apk"); do
+            BASE=$(basename "$apk" .apk)
+            "$APKSIGNER" sign --ks release.keystore --ks-pass pass:glassgram123 \
+              --key-pass pass:glassgram123 --out "signed_apks/${APP_NAME}-${BASE}-signed.apk" "$apk"
+          done
+
+      - name: Upload Ready Signed APKs
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.APP_NAME }}-Signed-APKs
+          path: signed_apks/*.apk
