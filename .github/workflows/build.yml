@@ -29,7 +29,16 @@ jobs:
           TG_APP_HASH: ${{ secrets.APP_HASH }}
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq yasm nasm ninja-build make
+          sudo apt-get install -y -qq yasm nasm ninja-build make libncurses6
+
+          # Fix NDK 21 linker missing libtinfo.so.5 & libncurses.so.5 on Ubuntu 24.04
+          if [ -f /usr/lib/x86_64-linux-gnu/libtinfo.so.6 ]; then
+            sudo ln -sf /usr/lib/x86_64-linux-gnu/libtinfo.so.6 /usr/lib/x86_64-linux-gnu/libtinfo.so.5
+          fi
+          if [ -f /usr/lib/x86_64-linux-gnu/libncurses.so.6 ]; then
+            sudo ln -sf /usr/lib/x86_64-linux-gnu/libncurses.so.6 /usr/lib/x86_64-linux-gnu/libncurses.so.5
+          fi
+          sudo ldconfig
 
           echo "ANDROID_SDK_ROOT=$ANDROID_HOME" >> $GITHUB_ENV
           echo "sdk.dir=$ANDROID_HOME" > local.properties
@@ -94,11 +103,15 @@ jobs:
             ./build_boringssl.sh arm arm64
           fi
 
-          ./build_ffmpeg_clang.sh arm arm64
+          ./build_ffmpeg_clang.sh arm arm64 || {
+            echo "=== FFMPEG CONFIG LOG ==="
+            tail -n 35 ffmpeg/ffbuild/config.log || true
+            exit 1
+          }
+
           ./build_libvpx_clang.sh arm arm64
 
-          ls -lh boringssl/build/armeabi-v7a/crypto/libcrypto.a
-          ls -lh ffmpeg/build/armeabi-v7a/lib/libswscale.a
+          find boringssl ffmpeg libvpx -name "*.a" | head -n 15
 
       - name: Apply API Keys, No-Ads, Unlimited Accounts & Liquid Glass UI
         env:
