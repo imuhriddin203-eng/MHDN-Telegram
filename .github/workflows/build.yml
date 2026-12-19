@@ -17,29 +17,15 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Set up JDK 11
-        uses: actions/setup-java@v4
-        with:
-          java-version: '11'
-          distribution: 'temurin'
-
-      - name: Setup API_KEYS, Android SDK, NDK, CMake & Keystore
-        env:
-          TG_APP_ID: ${{ secrets.APP_ID }}
-          TG_APP_HASH: ${{ secrets.APP_HASH }}
+      - name: Install Android NDK 21 & CMake (using Runner JDK 17)
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq yasm nasm ninja-build make libncurses6
 
-          # Fix NDK 21 linker missing libtinfo.so.5 & libncurses.so.5 on Ubuntu 24.04
           TINFO6=$(find /usr/lib /lib -name "libtinfo.so.6" 2>/dev/null | head -n 1)
           NCURSES6=$(find /usr/lib /lib -name "libncurses.so.6" 2>/dev/null | head -n 1)
-          if [ -n "$TINFO6" ]; then
-            sudo ln -sf "$TINFO6" /usr/lib/x86_64-linux-gnu/libtinfo.so.5
-          fi
-          if [ -n "$NCURSES6" ]; then
-            sudo ln -sf "$NCURSES6" /usr/lib/x86_64-linux-gnu/libncurses.so.5
-          fi
+          [ -n "$TINFO6" ] && sudo ln -sf "$TINFO6" /usr/lib/x86_64-linux-gnu/libtinfo.so.5
+          [ -n "$NCURSES6" ] && sudo ln -sf "$NCURSES6" /usr/lib/x86_64-linux-gnu/libncurses.so.5
           sudo ldconfig
 
           echo "ANDROID_SDK_ROOT=$ANDROID_HOME" >> $GITHUB_ENV
@@ -56,11 +42,20 @@ jobs:
           echo "NDK_VER=$NDK_VER" >> $GITHUB_ENV
           echo "CMAKE_VER=$CMAKE_VER" >> $GITHUB_ENV
 
-          if [ -n "$SDKMANAGER" ]; then
-            [ -n "$NDK_VER" ] && yes | "$SDKMANAGER" "ndk;$NDK_VER" > /dev/null || true
-            [ -n "$CMAKE_VER" ] && yes | "$SDKMANAGER" "cmake;$CMAKE_VER" > /dev/null || true
-          fi
+          "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --install "ndk;$NDK_VER" "cmake;$CMAKE_VER" <<< $'y\ny\ny\ny\ny\ny\ny\n'
+          ls -la "$ANDROID_HOME/ndk/$NDK_VER/toolchains/llvm/prebuilt/linux-x86_64/bin/armv7a-linux-androideabi16-clang"
 
+      - name: Set up JDK 11 for Gradle 7.2
+        uses: actions/setup-java@v4
+        with:
+          java-version: '11'
+          distribution: 'temurin'
+
+      - name: Setup Keystore & Gradle Properties
+        env:
+          TG_APP_ID: ${{ secrets.APP_ID }}
+          TG_APP_HASH: ${{ secrets.APP_HASH }}
+        run: |
           mkdir -p TMessagesProj/config TMessagesProj_App/config
           keytool -genkeypair -v -keystore TMessagesProj/config/release.keystore \
             -alias mhdntelegram -keyalg RSA -keysize 2048 -validity 10000 \
@@ -85,7 +80,7 @@ jobs:
           APP_HASH=${TG_APP_HASH}
           EOF
 
-      - name: Build Native Libraries (BoringSSL, FFmpeg, LibVPX)
+      - name: Build Native Libraries (BoringSSL, LibVPX, FFmpeg)
         run: |
           set -e
           export NDK="$ANDROID_HOME/ndk/$NDK_VER"
@@ -105,15 +100,10 @@ jobs:
             ./build_boringssl.sh arm arm64
           fi
 
-          ./build_ffmpeg_clang.sh arm arm64 || {
-            echo "=== FFMPEG CONFIG LOG ==="
-            tail -n 35 ffmpeg/ffbuild/config.log || true
-            exit 1
-          }
-
           ./build_libvpx_clang.sh arm arm64
+          ./build_ffmpeg_clang.sh arm arm64
 
-          find boringssl ffmpeg libvpx -name "*.a" | head -n 15
+          find boringssl libvpx ffmpeg -name "*.a" | head -n 15
 
       - name: Apply API Keys, No-Ads, Unlimited Accounts & Liquid Glass UI
         env:
