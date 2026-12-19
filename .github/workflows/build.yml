@@ -23,11 +23,28 @@ jobs:
           java-version: '11'
           distribution: 'temurin'
 
-      - name: Fix Gradle JVM Options & Accept SDK Licenses
+      - name: Setup Keystore, Gradle Properties & SDK Licenses
         run: |
+          mkdir -p TMessagesProj/config TMessagesProj_AppStandalone/config
+          keytool -genkeypair -v -keystore TMessagesProj/config/release.keystore \
+            -alias mhdntelegram -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass mhdn1234 -keypass mhdn1234 \
+            -dname "CN=MHDN Telegram, OU=Mobile, O=MHDN, L=Namangan, C=UZ"
+          cp TMessagesProj/config/release.keystore TMessagesProj_AppStandalone/config/release.keystore
+
           if [ -f "gradle.properties" ]; then
             sed -i 's/-XX:MaxPermSize=[^ ]*//g' gradle.properties
+            sed -i '/^RELEASE_/d' gradle.properties
           fi
+
+          cat << 'EOF' >> gradle.properties
+
+          RELEASE_STORE_FILE=config/release.keystore
+          RELEASE_STORE_PASSWORD=mhdn1234
+          RELEASE_KEY_ALIAS=mhdntelegram
+          RELEASE_KEY_PASSWORD=mhdn1234
+          EOF
+
           SDKMANAGER=$(find "$ANDROID_HOME" -name "sdkmanager" 2>/dev/null | head -n 1)
           if [ -n "$SDKMANAGER" ]; then
             yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
@@ -146,19 +163,14 @@ jobs:
       - name: Build Standalone Release APK
         run: ./gradlew :TMessagesProj_AppStandalone:assembleRelease --no-daemon --stacktrace
 
-      - name: Sign Release APK for Direct Installation
+      - name: Collect Ready Signed APKs
         run: |
-          keytool -genkeypair -v -keystore release.keystore -alias mhdntelegram \
-            -keyalg RSA -keysize 2048 -validity 10000 \
-            -storepass mhdn1234 -keypass mhdn1234 \
-            -dname "CN=MHDN Telegram, OU=Mobile, O=MHDN, L=Namangan, C=UZ"
-          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name "apksigner" | sort -V | tail -n 1)
           mkdir -p signed_apks
           for apk in $(find TMessagesProj_AppStandalone/build/outputs/apk -name "*.apk"); do
             BASE=$(basename "$apk" .apk)
-            "$APKSIGNER" sign --ks release.keystore --ks-pass pass:mhdn1234 \
-              --key-pass pass:mhdn1234 --out "signed_apks/MHDN-Telegram-${BASE}-signed.apk" "$apk"
+            cp "$apk" "signed_apks/MHDN-Telegram-${BASE}.apk"
           done
+          ls -lh signed_apks/
 
       - name: Upload Ready Signed APKs
         uses: actions/upload-artifact@v4
