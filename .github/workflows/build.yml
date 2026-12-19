@@ -24,7 +24,14 @@ jobs:
           distribution: 'temurin'
 
       - name: Setup Keystore, Gradle Properties & SDK Licenses
+        env:
+          TG_APP_ID: ${{ secrets.APP_ID }}
+          TG_APP_HASH: ${{ secrets.APP_HASH }}
         run: |
+          mkdir -p "$ANDROID_HOME/licenses"
+          printf "\n24333f8a63b6825ea9c5514f83c2829b004d1fee\n8933bad161af4178b1185d1a37fbf41ea5269c55\nd56f5187479451eabf01fb78af6dfcb131a6481e\n" > "$ANDROID_HOME/licenses/android-sdk-license"
+          printf "\n84831b9409646a918e30573bab4c9c91346d8abd\n504667f4c0de7af1a06de9f4b1727b84351f2910\n" > "$ANDROID_HOME/licenses/android-sdk-preview-license"
+
           mkdir -p TMessagesProj/config TMessagesProj_AppStandalone/config
           keytool -genkeypair -v -keystore TMessagesProj/config/release.keystore \
             -alias mhdntelegram -keyalg RSA -keysize 2048 -validity 10000 \
@@ -35,20 +42,19 @@ jobs:
           if [ -f "gradle.properties" ]; then
             sed -i 's/-XX:MaxPermSize=[^ ]*//g' gradle.properties
             sed -i '/^RELEASE_/d' gradle.properties
+            sed -i '/^APP_ID=/d' gradle.properties
+            sed -i '/^APP_HASH=/d' gradle.properties
           fi
 
-          cat << 'EOF' >> gradle.properties
+          cat << EOF >> gradle.properties
 
           RELEASE_STORE_FILE=config/release.keystore
           RELEASE_STORE_PASSWORD=mhdn1234
           RELEASE_KEY_ALIAS=mhdntelegram
           RELEASE_KEY_PASSWORD=mhdn1234
+          APP_ID=${TG_APP_ID}
+          APP_HASH=${TG_APP_HASH}
           EOF
-
-          SDKMANAGER=$(find "$ANDROID_HOME" -name "sdkmanager" 2>/dev/null | head -n 1)
-          if [ -n "$SDKMANAGER" ]; then
-            yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
-          fi
 
       - name: Apply API Keys, No-Ads, Unlimited Accounts & Liquid Glass UI
         env:
@@ -161,7 +167,12 @@ jobs:
         run: chmod +x gradlew
 
       - name: Build Standalone Release APK
-        run: ./gradlew :TMessagesProj_AppStandalone:assembleRelease --no-daemon --stacktrace
+        run: |
+          ./gradlew :TMessagesProj_AppStandalone:assembleRelease --no-daemon || {
+            echo "=== TMessagesProj/build.gradle (55-120) ==="
+            nl -ba TMessagesProj/build.gradle | sed -n '55,120p'
+            exit 1
+          }
 
       - name: Collect Ready Signed APKs
         run: |
